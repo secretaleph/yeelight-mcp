@@ -1,0 +1,418 @@
+#!/usr/bin/env python
+"""
+MCP Server for Yeelight Smart Lamps
+
+This server provides an interface for controlling Yeelight smart lamps
+through the Model Context Protocol (MCP).
+"""
+
+import json
+import asyncio
+from typing import Dict, List, Optional, Any
+from dataclasses import dataclass
+import yeelight
+from mcp.server.fastmcp import FastMCP
+
+@dataclass
+class DeviceInfo:
+    """Information about a discovered Yeelight device"""
+    ip: str
+    port: int
+    capabilities: Dict[str, Any]
+    model: str
+    id: str
+    name: str
+
+class YeelightMCPServer:
+    """MCP Server for Yeelight control"""
+
+    def __init__(self):
+        self.mcp = FastMCP("yeelight")
+        self.devices: Dict[str, DeviceInfo] = {}
+        self.bulb_connections: Dict[str, yeelight.Bulb] = {}
+        self._setup_tools()
+        self._setup_resources()
+
+    def _setup_tools(self):
+        """Register MCP tools for Yeelight control"""
+
+        @self.mcp.tool()
+        async def discover_devices(timeout: int = 5) -> Dict[str, Any]:
+            """
+            Discover Yeelight devices on the local network
+
+            Args:
+                timeout: Discovery timeout in seconds
+
+            Returns:
+                Dictionary of discovered devices with their information
+            """
+            try:
+                bulbs = yeelight.discover_bulbs(timeout=timeout)
+                self.devices = {}
+
+                for bulb in bulbs:
+                    device_id = bulb.get('capabilities', {}).get('id', bulb['ip'])
+                    self.devices[device_id] = DeviceInfo(
+                        ip=bulb['ip'],
+                        port=bulb['port'],
+                        capabilities=bulb.get('capabilities', {}),
+                        model=bulb.get('capabilities', {}).get('model', 'unknown'),
+                        id=device_id,
+                        name=bulb.get('capabilities', {}).get('name', f'Bulb_{device_id}')
+                    )
+
+                return {
+                    "count": len(self.devices),
+                    "devices": [
+                        {
+                            "id": d.id,
+                            "name": d.name,
+                            "ip": d.ip,
+                            "model": d.model,
+                            "capabilities": d.capabilities
+                        }
+                        for d in self.devices.values()
+                    ]
+                }
+            except Exception as e:
+                return {"error": str(e), "devices": []}
+
+        @self.mcp.tool()
+        async def turn_on(device_id: str, duration: int = 500, effect: str = "smooth") -> Dict[str, Any]:
+            """
+            Turn on a Yeelight device
+
+            Args:
+                device_id: Device ID or IP address
+                duration: Transition duration in milliseconds
+                effect: Transition effect ('smooth' or 'sudden')
+
+            Returns:
+                Operation status
+            """
+            try:
+                bulb = self._get_or_create_bulb(device_id)
+                bulb.turn_on(effect=effect, duration=duration)
+                return {"status": "success", "device_id": device_id, "action": "turned_on"}
+            except Exception as e:
+                return {"status": "error", "device_id": device_id, "error": str(e)}
+
+        @self.mcp.tool()
+        async def turn_off(device_id: str, duration: int = 500, effect: str = "smooth") -> Dict[str, Any]:
+            """
+            Turn off a Yeelight device
+
+            Args:
+                device_id: Device ID or IP address
+                duration: Transition duration in milliseconds
+                effect: Transition effect ('smooth' or 'sudden')
+
+            Returns:
+                Operation status
+            """
+            try:
+                bulb = self._get_or_create_bulb(device_id)
+                bulb.turn_off(effect=effect, duration=duration)
+                return {"status": "success", "device_id": device_id, "action": "turned_off"}
+            except Exception as e:
+                return {"status": "error", "device_id": device_id, "error": str(e)}
+
+        @self.mcp.tool()
+        async def toggle(device_id: str) -> Dict[str, Any]:
+            """
+            Toggle a Yeelight device on/off
+
+            Args:
+                device_id: Device ID or IP address
+
+            Returns:
+                Operation status
+            """
+            try:
+                bulb = self._get_or_create_bulb(device_id)
+                bulb.toggle()
+                return {"status": "success", "device_id": device_id, "action": "toggled"}
+            except Exception as e:
+                return {"status": "error", "device_id": device_id, "error": str(e)}
+
+        @self.mcp.tool()
+        async def set_brightness(device_id: str, brightness: int, duration: int = 500, effect: str = "smooth") -> Dict[str, Any]:
+            """
+            Set brightness of a Yeelight device
+
+            Args:
+                device_id: Device ID or IP address
+                brightness: Brightness level (1-100)
+                duration: Transition duration in milliseconds
+                effect: Transition effect ('smooth' or 'sudden')
+
+            Returns:
+                Operation status
+            """
+            try:
+                if not 1 <= brightness <= 100:
+                    return {"status": "error", "device_id": device_id, "error": "Brightness must be between 1 and 100"}
+
+                bulb = self._get_or_create_bulb(device_id)
+                bulb.set_brightness(brightness, effect=effect, duration=duration)
+                return {"status": "success", "device_id": device_id, "brightness": brightness}
+            except Exception as e:
+                return {"status": "error", "device_id": device_id, "error": str(e)}
+
+        @self.mcp.tool()
+        async def set_rgb(device_id: str, red: int, green: int, blue: int, duration: int = 500, effect: str = "smooth") -> Dict[str, Any]:
+            """
+            Set RGB color of a Yeelight device
+
+            Args:
+                device_id: Device ID or IP address
+                red: Red value (0-255)
+                green: Green value (0-255)
+                blue: Blue value (0-255)
+                duration: Transition duration in milliseconds
+                effect: Transition effect ('smooth' or 'sudden')
+
+            Returns:
+                Operation status
+            """
+            try:
+                if not all(0 <= c <= 255 for c in [red, green, blue]):
+                    return {"status": "error", "device_id": device_id, "error": "RGB values must be between 0 and 255"}
+
+                bulb = self._get_or_create_bulb(device_id)
+                bulb.set_rgb(red, green, blue, effect=effect, duration=duration)
+                return {"status": "success", "device_id": device_id, "color": {"r": red, "g": green, "b": blue}}
+            except Exception as e:
+                return {"status": "error", "device_id": device_id, "error": str(e)}
+
+        @self.mcp.tool()
+        async def set_hsv(device_id: str, hue: int, saturation: int, duration: int = 500, effect: str = "smooth") -> Dict[str, Any]:
+            """
+            Set HSV color of a Yeelight device
+
+            Args:
+                device_id: Device ID or IP address
+                hue: Hue value (0-359)
+                saturation: Saturation value (0-100)
+                duration: Transition duration in milliseconds
+                effect: Transition effect ('smooth' or 'sudden')
+
+            Returns:
+                Operation status
+            """
+            try:
+                if not (0 <= hue <= 359):
+                    return {"status": "error", "device_id": device_id, "error": "Hue must be between 0 and 359"}
+                if not (0 <= saturation <= 100):
+                    return {"status": "error", "device_id": device_id, "error": "Saturation must be between 0 and 100"}
+
+                bulb = self._get_or_create_bulb(device_id)
+                bulb.set_hsv(hue, saturation, effect=effect, duration=duration)
+                return {"status": "success", "device_id": device_id, "color": {"hue": hue, "saturation": saturation}}
+            except Exception as e:
+                return {"status": "error", "device_id": device_id, "error": str(e)}
+
+        @self.mcp.tool()
+        async def set_color_temp(device_id: str, temperature: int, duration: int = 500, effect: str = "smooth") -> Dict[str, Any]:
+            """
+            Set color temperature of a Yeelight device
+
+            Args:
+                device_id: Device ID or IP address
+                temperature: Color temperature in Kelvin (1700-6500)
+                duration: Transition duration in milliseconds
+                effect: Transition effect ('smooth' or 'sudden')
+
+            Returns:
+                Operation status
+            """
+            try:
+                if not (1700 <= temperature <= 6500):
+                    return {"status": "error", "device_id": device_id, "error": "Temperature must be between 1700 and 6500 Kelvin"}
+
+                bulb = self._get_or_create_bulb(device_id)
+                bulb.set_color_temp(temperature, effect=effect, duration=duration)
+                return {"status": "success", "device_id": device_id, "temperature": temperature}
+            except Exception as e:
+                return {"status": "error", "device_id": device_id, "error": str(e)}
+
+        @self.mcp.tool()
+        async def get_properties(device_id: str) -> Dict[str, Any]:
+            """
+            Get current properties of a Yeelight device
+
+            Args:
+                device_id: Device ID or IP address
+
+            Returns:
+                Device properties including power state, brightness, color, etc.
+            """
+            try:
+                bulb = self._get_or_create_bulb(device_id)
+                props = bulb.get_properties()
+                return {
+                    "status": "success",
+                    "device_id": device_id,
+                    "properties": props
+                }
+            except Exception as e:
+                return {"status": "error", "device_id": device_id, "error": str(e)}
+
+        @self.mcp.tool()
+        async def start_color_flow(device_id: str, flow_expression: List[Dict], count: int = 0) -> Dict[str, Any]:
+            """
+            Start a color flow sequence on a Yeelight device
+
+            Args:
+                device_id: Device ID or IP address
+                flow_expression: List of flow transitions, each with duration, mode, value, and brightness
+                count: Number of times to repeat (0 = infinite)
+
+            Returns:
+                Operation status
+            """
+            try:
+                bulb = self._get_or_create_bulb(device_id)
+
+                # Convert flow expression to Yeelight format
+                flow = yeelight.Flow(
+                    count=count,
+                    transitions=[
+                        yeelight.RGBTransition(
+                            red=item.get('red', 255),
+                            green=item.get('green', 255),
+                            blue=item.get('blue', 255),
+                            duration=item.get('duration', 1000),
+                            brightness=item.get('brightness', 100)
+                        ) if item.get('mode') == 'rgb' else
+                        yeelight.TemperatureTransition(
+                            degrees=item.get('temperature', 3500),
+                            duration=item.get('duration', 1000),
+                            brightness=item.get('brightness', 100)
+                        ) if item.get('mode') == 'temperature' else
+                        yeelight.SleepTransition(duration=item.get('duration', 1000))
+                        for item in flow_expression
+                    ]
+                )
+
+                bulb.start_flow(flow)
+                return {"status": "success", "device_id": device_id, "action": "color_flow_started"}
+            except Exception as e:
+                return {"status": "error", "device_id": device_id, "error": str(e)}
+
+        @self.mcp.tool()
+        async def stop_color_flow(device_id: str) -> Dict[str, Any]:
+            """
+            Stop the current color flow on a Yeelight device
+
+            Args:
+                device_id: Device ID or IP address
+
+            Returns:
+                Operation status
+            """
+            try:
+                bulb = self._get_or_create_bulb(device_id)
+                bulb.stop_flow()
+                return {"status": "success", "device_id": device_id, "action": "color_flow_stopped"}
+            except Exception as e:
+                return {"status": "error", "device_id": device_id, "error": str(e)}
+
+        @self.mcp.tool()
+        async def set_scene(device_id: str, scene_class: str, *args) -> Dict[str, Any]:
+            """
+            Set a predefined scene on a Yeelight device
+
+            Args:
+                device_id: Device ID or IP address
+                scene_class: Scene class ('color', 'hsv', 'ct', 'cf', 'auto_delay_off')
+                args: Scene-specific arguments
+
+            Returns:
+                Operation status
+            """
+            try:
+                bulb = self._get_or_create_bulb(device_id)
+                bulb.set_scene(scene_class, *args)
+                return {"status": "success", "device_id": device_id, "scene": scene_class}
+            except Exception as e:
+                return {"status": "error", "device_id": device_id, "error": str(e)}
+
+    def _setup_resources(self):
+        """Register MCP resources for device information"""
+
+        @self.mcp.resource("devices://list")
+        async def list_devices() -> str:
+            """List all discovered Yeelight devices"""
+            if not self.devices:
+                return json.dumps({
+                    "message": "No devices discovered. Use 'discover_devices' tool first.",
+                    "devices": []
+                })
+
+            device_list = []
+            for device in self.devices.values():
+                device_list.append({
+                    "id": device.id,
+                    "name": device.name,
+                    "ip": device.ip,
+                    "model": device.model,
+                    "port": device.port
+                })
+
+            return json.dumps({
+                "count": len(device_list),
+                "devices": device_list
+            })
+
+        @self.mcp.resource("device://[device_id]/status")
+        async def device_status(device_id: str) -> str:
+            """Get status of a specific device"""
+            try:
+                bulb = self._get_or_create_bulb(device_id)
+                props = bulb.get_properties()
+                return json.dumps({
+                    "device_id": device_id,
+                    "status": "connected",
+                    "properties": props
+                })
+            except Exception as e:
+                return json.dumps({
+                    "device_id": device_id,
+                    "status": "error",
+                    "error": str(e)
+                })
+
+    def _get_or_create_bulb(self, device_id: str) -> yeelight.Bulb:
+        """Get or create a bulb connection"""
+        if device_id in self.bulb_connections:
+            return self.bulb_connections[device_id]
+
+        # Check if it's an IP address
+        if '.' in device_id:
+            bulb = yeelight.Bulb(device_id)
+            self.bulb_connections[device_id] = bulb
+            return bulb
+
+        # Look up device by ID
+        if device_id in self.devices:
+            device = self.devices[device_id]
+            bulb = yeelight.Bulb(device.ip)
+            self.bulb_connections[device_id] = bulb
+            return bulb
+
+        raise ValueError(f"Device {device_id} not found. Please run discover_devices first or provide an IP address.")
+
+    def get_server(self):
+        """Get the FastMCP server instance"""
+        return self.mcp
+
+def main():
+    """Main entry point for the MCP server"""
+    server = YeelightMCPServer()
+    mcp_server = server.get_server()
+    mcp_server.run()
+
+if __name__ == "__main__":
+    main()
