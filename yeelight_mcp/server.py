@@ -50,6 +50,7 @@ class YeelightMCPServer:
             import sys
             import socket
             import subprocess
+            import os
 
             # Strip port if included
             if ':' in device_id:
@@ -57,11 +58,24 @@ class YeelightMCPServer:
 
             results = {}
 
+            # Get network info
+            try:
+                ifconfig = subprocess.run(['ifconfig'], capture_output=True, text=True, timeout=2)
+                # Extract just the interface names and IPs
+                lines = ifconfig.stdout.split('\n')
+                interfaces = []
+                for line in lines:
+                    if 'inet ' in line and '127.0.0.1' not in line:
+                        interfaces.append(line.strip())
+                results['interfaces'] = interfaces[:3]  # First 3 non-loopback
+            except Exception as e:
+                results['interfaces'] = f'error: {e}'
+
             # Test ping
             try:
                 result = subprocess.run(['ping', '-c', '1', '-t', '1', device_id],
                                       capture_output=True, text=True, timeout=2)
-                results['ping'] = 'success' if result.returncode == 0 else f'failed: {result.stderr}'
+                results['ping'] = 'success' if result.returncode == 0 else 'failed'
             except Exception as e:
                 results['ping'] = f'error: {e}'
 
@@ -75,7 +89,7 @@ class YeelightMCPServer:
             except Exception as e:
                 results['socket'] = f'failed: {e}'
 
-            print(f"DEBUG: Connection test results for {device_id}: {results}", file=sys.stderr)
+            print(f"DEBUG: Network test for {device_id}: {results}", file=sys.stderr)
             return results
 
         @self.mcp.tool()
