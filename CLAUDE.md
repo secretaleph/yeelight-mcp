@@ -5,8 +5,9 @@ MCP (Model Context Protocol) server for controlling Yeelight smart lamps, specif
 
 ## Current Setup
 - **Office Floor Lamp**: Yeelight W3 E27 (YLDP005) - ambient lighting for late work
-- **Network**: Mac hotspot (eduroam environment, W3 can't connect to WPA2 Enterprise)
-- **Machines**: Mac (with hotspot), Arch laptop, all on Tailscale
+- **Network**: Arch laptop hotspot (stationary in office, bypasses eduroam WPA2 Enterprise)
+- **Machines**: Mac, Arch laptop (hosting hotspot), all on Tailscale
+- **Bulb IP**: 192.168.2.242 (on Arch hotspot network)
 
 ## Known Issues & Workarounds
 

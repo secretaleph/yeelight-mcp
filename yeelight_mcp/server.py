@@ -366,7 +366,7 @@ class YeelightMCPServer:
                 "devices": device_list
             })
 
-        @self.mcp.resource("device://[device_id]/status")
+        @self.mcp.resource("device://{device_id}/status")
         async def device_status(device_id: str) -> str:
             """Get status of a specific device"""
             try:
