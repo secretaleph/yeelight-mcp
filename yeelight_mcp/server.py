@@ -386,6 +386,10 @@ class YeelightMCPServer:
 
     def _get_or_create_bulb(self, device_id: str) -> yeelight.Bulb:
         """Get or create a bulb connection"""
+        # Strip port if included
+        if ':' in device_id:
+            device_id = device_id.split(':')[0]
+
         if device_id in self.bulb_connections:
             return self.bulb_connections[device_id]
 
