@@ -37,6 +37,48 @@ class YeelightMCPServer:
         """Register MCP tools for Yeelight control"""
 
         @self.mcp.tool()
+        async def test_connection(device_id: str) -> Dict[str, Any]:
+            """
+            Test raw connection to a device
+
+            Args:
+                device_id: IP address to test
+
+            Returns:
+                Connection test results
+            """
+            import sys
+            import socket
+            import subprocess
+
+            # Strip port if included
+            if ':' in device_id:
+                device_id = device_id.split(':')[0]
+
+            results = {}
+
+            # Test ping
+            try:
+                result = subprocess.run(['ping', '-c', '1', '-t', '1', device_id],
+                                      capture_output=True, text=True, timeout=2)
+                results['ping'] = 'success' if result.returncode == 0 else f'failed: {result.stderr}'
+            except Exception as e:
+                results['ping'] = f'error: {e}'
+
+            # Test socket connection
+            try:
+                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                sock.settimeout(2)
+                sock.connect((device_id, 55443))
+                sock.close()
+                results['socket'] = 'connected'
+            except Exception as e:
+                results['socket'] = f'failed: {e}'
+
+            print(f"DEBUG: Connection test results for {device_id}: {results}", file=sys.stderr)
+            return results
+
+        @self.mcp.tool()
         async def discover_devices(timeout: int = 5) -> Dict[str, Any]:
             """
             Discover Yeelight devices on the local network
@@ -248,15 +290,23 @@ class YeelightMCPServer:
             Returns:
                 Device properties including power state, brightness, color, etc.
             """
+            import sys
+            import socket
             try:
                 bulb = self._get_or_create_bulb(device_id)
+                print(f"DEBUG: Attempting get_properties for {device_id}", file=sys.stderr)
                 props = bulb.get_properties()
+                print(f"DEBUG: Successfully got properties: {props}", file=sys.stderr)
                 return {
                     "status": "success",
                     "device_id": device_id,
                     "properties": props
                 }
+            except socket.error as e:
+                print(f"DEBUG: Socket error for {device_id}: {e} (errno: {e.errno})", file=sys.stderr)
+                return {"status": "error", "device_id": device_id, "error": f"Socket error: {e}"}
             except Exception as e:
+                print(f"DEBUG: General error for {device_id}: {type(e).__name__}: {e}", file=sys.stderr)
                 return {"status": "error", "device_id": device_id, "error": str(e)}
 
         @self.mcp.tool()
@@ -386,15 +436,20 @@ class YeelightMCPServer:
 
     def _get_or_create_bulb(self, device_id: str) -> yeelight.Bulb:
         """Get or create a bulb connection"""
+        import sys
         # Strip port if included
         if ':' in device_id:
-            device_id = device_id.split(':')[0]
+            clean_id = device_id.split(':')[0]
+            print(f"DEBUG: Stripped port from {device_id} to {clean_id}", file=sys.stderr)
+            device_id = clean_id
 
         if device_id in self.bulb_connections:
+            print(f"DEBUG: Reusing connection for {device_id}", file=sys.stderr)
             return self.bulb_connections[device_id]
 
         # Check if it's an IP address
         if '.' in device_id:
+            print(f"DEBUG: Creating new bulb connection to {device_id}", file=sys.stderr)
             bulb = yeelight.Bulb(device_id)
             self.bulb_connections[device_id] = bulb
             return bulb
