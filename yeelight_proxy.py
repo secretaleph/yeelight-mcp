@@ -73,16 +73,11 @@ def control(ip):
 
 if __name__ == '__main__':
     import sys
-    import os
-
-    # Suppress Flask development server warning in production
-    os.environ['WERKZEUG_RUN_MAIN'] = 'true'
 
     # Only print startup message if not started by MCP
     if '--quiet' not in sys.argv:
         print("Starting Yeelight HTTP Proxy on http://localhost:8765")
         print("This proxy bridges between sandboxed MCP and local network")
 
-    # Disable debug in production
-    debug_mode = '--debug' in sys.argv
-    app.run(host='127.0.0.1', port=8765, debug=debug_mode)
+    # Simple run without debug
+    app.run(host='127.0.0.1', port=8765, debug=False, use_reloader=False)
