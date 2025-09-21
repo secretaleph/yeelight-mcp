@@ -10,7 +10,7 @@ An MCP (Model Context Protocol) server for controlling Yeelight smart lamps. Thi
 - 🌈 **Color Flows**: Create smooth animated color sequences
 - 🎭 **Scene Presets**: Quick scene settings (color, HSV, temperature, auto-delay-off)
 - 📊 **Status Monitoring**: Real-time device properties
-- 🌐 **Unified Architecture**: Single-process design with embedded HTTP proxy
+- 🌐 **Split Architecture**: HTTP proxy for network access, MCP server for Claude Desktop
 - ⚡ **Async Operations**: Fully asynchronous for better performance
 - 🔧 **W3 Support**: Special handling for the problematic YLDP005 model
 
@@ -58,9 +58,23 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -e .
 ```
 
-## Configuration
+## Usage
 
-### For Claude Desktop
+### Step 1: Start the HTTP Proxy
+
+The HTTP proxy must be running to provide network access:
+
+```bash
+# Using uv (recommended)
+uv run python -m yeelight_mcp.http_proxy
+
+# Or with Python directly
+python -m yeelight_mcp.http_proxy
+```
+
+This starts an HTTP server on `localhost:8766` that handles all Yeelight communication.
+
+### Step 2: Configure Claude Desktop
 
 Add to your Claude Desktop configuration file:
 
@@ -76,7 +90,9 @@ Add to your Claude Desktop configuration file:
         "run",
         "--directory",
         "/path/to/yeelight-mcp",
-        "yeelight-mcp"
+        "python",
+        "-m",
+        "yeelight_mcp.mcp_client"
       ]
     }
   }
@@ -90,7 +106,7 @@ Or if using Python directly:
   "mcpServers": {
     "yeelight": {
       "command": "python",
-      "args": ["-m", "yeelight_mcp.unified_server"]
+      "args": ["-m", "yeelight_mcp.mcp_client"]
     }
   }
 }
@@ -127,7 +143,7 @@ Or if using Python directly:
 
 ## Usage Examples
 
-After configuring the server in Claude Desktop, you can use natural language commands:
+After starting the HTTP proxy and configuring Claude Desktop, you can use natural language commands:
 
 - "Discover all Yeelight devices on my network"
 - "Turn on the living room light"
@@ -167,13 +183,15 @@ Yeelight devices have a rate limit of 60 commands per minute. If you encounter r
 - Use longer transition durations
 - Consider implementing command batching
 
-## Architecture Notes
+## Architecture
 
-The server uses a unified architecture that runs both the MCP server and an HTTP proxy in a single process:
+The server uses a split architecture to work around Claude Desktop's sandbox restrictions:
 
-1. **HTTP Proxy** (port 8766): Handles network operations and device communication
-2. **MCP Server**: Provides the Model Context Protocol interface
-3. **Async Controller**: All device operations use async/await for non-blocking I/O
+1. **HTTP Proxy** (`http_proxy.py`): Runs independently on port 8766 with full network access
+2. **MCP Client** (`mcp_client.py`): Runs in Claude Desktop sandbox, forwards requests to HTTP proxy
+3. **Controller** (`yeelight_controller.py`): Shared async control logic for device operations
+
+This design allows Claude to control Yeelight devices despite the sandbox blocking direct network access.
 
 ## Development
 
@@ -193,10 +211,9 @@ python -m pytest tests/ --cov=yeelight_mcp
 yeelight-mcp/
 ├── yeelight_mcp/
 │   ├── __init__.py
-│   ├── server.py               # Direct MCP server
-│   ├── unified_server.py       # Unified server with HTTP proxy
-│   ├── yeelight_controller.py  # Core device control logic
-│   └── splash_simple.py        # CLI splash screen
+│   ├── http_proxy.py           # HTTP proxy server (network access)
+│   ├── mcp_client.py           # MCP server for Claude Desktop
+│   └── yeelight_controller.py  # Core device control logic
 ├── tests/
 │   └── test_server.py          # Server tests
 ├── pyproject.toml              # Project configuration
