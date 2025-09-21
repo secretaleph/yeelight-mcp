@@ -43,6 +43,10 @@ class YeelightController:
         self.discovered_devices: Dict[str, YeelightDevice] = {}
         self._discovery_lock = None  # Will be created on first use
 
+    def get_devices(self) -> List[Dict[str, Any]]:
+        """Get list of discovered devices."""
+        return [device.dict() for device in self.discovered_devices.values()]
+
     async def discover_devices(self, timeout: int = 5) -> List[YeelightDevice]:
         """Discover Yeelight devices on the network."""
         # Create lock on first use (when we have an event loop)
