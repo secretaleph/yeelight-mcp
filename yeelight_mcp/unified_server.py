@@ -11,9 +11,10 @@ No subprocess spawning needed - everything runs in one clean process.
 
 import asyncio
 import logging
+import signal
 import sys
 import threading
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 from contextlib import asynccontextmanager
 
 import httpx
@@ -32,12 +33,15 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Controller instance for HTTP proxy
-# Will be initialized in lifespan but we create a default instance for safety
-controller = None
+# Shared controller instance used by both HTTP and MCP
+controller = YeelightController()
 
 # HTTP proxy port
 PROXY_PORT = 8766
+
+# Global server instance for shutdown
+http_server: Optional[uvicorn.Server] = None
+shutdown_event = threading.Event()
 
 
 # ============================================================================
@@ -47,9 +51,6 @@ PROXY_PORT = 8766
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Handle startup and shutdown events for HTTP server."""
-    global controller
-    # Create controller in this thread's async context
-    controller = YeelightController()
     logger.info(f"HTTP proxy started on port {PROXY_PORT}")
 
     # Try initial discovery
@@ -110,13 +111,7 @@ async def list_endpoints():
 @app.get("/discover")
 async def discover_devices(timeout: int = 5):
     """Discover Yeelight devices on the network."""
-    global controller
     try:
-        # Ensure controller exists
-        if controller is None:
-            controller = YeelightController()
-            logger.info("Created controller instance on demand")
-
         devices = await controller.discover_devices(timeout=timeout)
         return {
             "status": "success",
@@ -133,9 +128,6 @@ async def discover_devices(timeout: int = 5):
 @app.get("/devices")
 async def list_devices():
     """List all discovered devices."""
-    global controller
-    if controller is None:
-        controller = YeelightController()
     devices = controller.get_discovered_devices()
     return {
         "status": "success",
@@ -146,10 +138,6 @@ async def list_devices():
 @app.post("/control/{device_ip}")
 async def control_device(device_ip: str, request: Request):
     """Control a Yeelight device."""
-    global controller
-    if controller is None:
-        controller = YeelightController()
-
     try:
         data = await request.json()
         method = data.get('method')
@@ -232,15 +220,25 @@ async def control_device(device_ip: str, request: Request):
     except HTTPException:
         raise
     except Exception as e:
+        import traceback
         logger.error(f"Control error for {device_ip}: {e}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
         return JSONResponse(
             status_code=500,
             content={"status": "error", "error": str(e), "device_id": device_ip}
         )
 
 
+async def shutdown_http_server():
+    """Shutdown the HTTP server gracefully."""
+    if http_server:
+        await http_server.shutdown()
+
+
 def run_http_proxy():
     """Run the HTTP proxy server in a thread."""
+    global http_server
+
     # Set up asyncio event loop for this thread
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
@@ -252,8 +250,45 @@ def run_http_proxy():
         log_level="warning",  # Reduce noise
         access_log=False
     )
-    server = uvicorn.Server(config)
-    server.run()
+    http_server = uvicorn.Server(config)
+
+    # Run server with shutdown handling
+    async def serve_with_shutdown():
+        serve_task = asyncio.create_task(http_server.serve())
+
+        # Wait for either server to finish or shutdown event
+        while not shutdown_event.is_set():
+            await asyncio.sleep(0.5)
+
+        # Shutdown the server
+        logger.info("HTTP proxy received shutdown signal")
+        http_server.should_exit = True
+        await http_server.shutdown()
+
+        # Cancel the serve task if still running
+        if not serve_task.done():
+            serve_task.cancel()
+            try:
+                await serve_task
+            except asyncio.CancelledError:
+                pass
+
+    try:
+        loop.run_until_complete(serve_with_shutdown())
+    except Exception as e:
+        logger.error(f"HTTP proxy error: {e}")
+    finally:
+        # Cancel all remaining tasks
+        pending = asyncio.all_tasks(loop)
+        for task in pending:
+            task.cancel()
+
+        # Wait for all tasks to complete
+        if pending:
+            loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+
+        loop.close()
+        logger.info("HTTP proxy thread exited cleanly")
 
 
 # ============================================================================
@@ -452,21 +487,63 @@ class YeelightMCPServer:
 
         @self.mcp.tool()
         async def check_proxy() -> Dict[str, Any]:
-            """Check if the HTTP proxy is running."""
+            """Check HTTP proxy status and discovered devices."""
+            result = {
+                "proxy_url": self.proxy_url,
+                "proxy_status": "unknown",
+                "devices": [],
+                "endpoints": []
+            }
+
             try:
-                response = self.client.get(f"{self.proxy_url}/health")
-                response.raise_for_status()
-                return {
-                    "status": "success",
-                    "proxy_status": "running",
-                    "url": self.proxy_url
-                }
+                # Check proxy health
+                health_response = self.client.get(f"{self.proxy_url}/health")
+                health_response.raise_for_status()
+                result["proxy_status"] = "running"
+
+                # Get available endpoints
+                try:
+                    endpoints_response = self.client.get(f"{self.proxy_url}/")
+                    if endpoints_response.status_code == 200:
+                        data = endpoints_response.json()
+                        result["endpoints"] = list(data.get("endpoints", {}).keys())
+                except:
+                    pass
+
+                # Get discovered devices
+                try:
+                    devices_response = self.client.get(f"{self.proxy_url}/devices")
+                    if devices_response.status_code == 200:
+                        data = devices_response.json()
+                        devices = data.get("devices", [])
+                        result["devices"] = [
+                            {
+                                "ip": d.get("ip"),
+                                "name": d.get("name") or "Unknown",
+                                "model": d.get("model", "Unknown"),
+                                "power": d.get("power", "unknown")
+                            }
+                            for d in devices
+                        ]
+                        result["devices_count"] = len(devices)
+                except:
+                    pass
+
+                result["status"] = "success"
+
+                # Format message
+                if result["devices"]:
+                    result["message"] = f"Proxy running at {self.proxy_url} with {len(result['devices'])} device(s) discovered"
+                else:
+                    result["message"] = f"Proxy running at {self.proxy_url} but no devices found. Try discover_devices tool."
+
             except Exception as e:
-                return {
-                    "status": "error",
-                    "proxy_status": "not reachable",
-                    "error": str(e)
-                }
+                result["status"] = "error"
+                result["proxy_status"] = "not reachable"
+                result["error"] = str(e)
+                result["message"] = f"Cannot reach proxy at {self.proxy_url}: {e}"
+
+            return result
 
     async def _control(self, device_id: str, method: str, params: Dict) -> Dict[str, Any]:
         """Send control command via proxy."""
@@ -487,6 +564,23 @@ class YeelightMCPServer:
         """Get the FastMCP server instance."""
         return self.mcp
 
+    def cleanup(self):
+        """Clean up resources."""
+        try:
+            self.client.close()
+            logger.info("MCP server cleaned up resources")
+        except Exception as e:
+            logger.error(f"Error during MCP cleanup: {e}")
+
+
+def shutdown_handler(signum, frame):
+    """Handle shutdown signals gracefully."""
+    logger.info(f"Received signal {signum}, initiating graceful shutdown...")
+    shutdown_event.set()
+
+    # Don't try to shutdown here - just set the flag
+    # The main thread will handle cleanup
+
 
 def main():
     """Main entry point - runs both HTTP proxy and MCP server."""
@@ -495,8 +589,11 @@ def main():
     # Show the awesome splash screen
     show_splash()
 
+    # Register signal handlers for graceful shutdown
+    signal.signal(signal.SIGINT, shutdown_handler)
+    signal.signal(signal.SIGTERM, shutdown_handler)
+
     # Start HTTP proxy in background thread
-    # Use daemon=False to keep it alive even if MCP exits
     proxy_thread = threading.Thread(target=run_http_proxy, daemon=False)
     proxy_thread.start()
 
@@ -519,23 +616,65 @@ def main():
                 logger.info(f"Waiting for HTTP proxy to start (attempt {attempt + 1}/3)...")
                 time.sleep(1)
 
-    # Create and run MCP server on main thread
+    # Create MCP server
     server = YeelightMCPServer()
     mcp_server = server.get_server()
 
-    try:
-        logger.info("Starting MCP server...")
-        mcp_server.run()
+    mcp_thread = None
 
-        # If MCP server exits (e.g., no stdin in Claude Desktop),
-        # keep the process alive for the HTTP proxy
-        logger.info("MCP server completed, HTTP proxy continues running...")
-        proxy_thread.join()
+    try:
+        # Always try to run MCP server alongside HTTP
+        logger.info("Starting MCP server in thread...")
+
+        def run_mcp():
+            """Run MCP server in thread."""
+            try:
+                logger.info("MCP server thread started")
+                mcp_server.run()
+                logger.info("MCP server thread completed")
+            except Exception as e:
+                if not shutdown_event.is_set():
+                    logger.error(f"MCP server thread error: {e}")
+            finally:
+                # Signal shutdown if MCP exits unexpectedly
+                if not shutdown_event.is_set():
+                    shutdown_event.set()
+
+        # Use daemon thread - it will be killed on main thread exit
+        mcp_thread = threading.Thread(target=run_mcp, daemon=True)
+        mcp_thread.start()
+
+        # Main loop - just wait for shutdown
+        logger.info("Server running, press Ctrl+C to stop...")
+        while not shutdown_event.is_set():
+            time.sleep(0.5)
+
     except KeyboardInterrupt:
-        logger.info("Shutting down...")
+        logger.info("Received keyboard interrupt, shutting down gracefully...")
+        shutdown_event.set()
     except Exception as e:
         logger.error(f"MCP server error: {e}")
-        sys.exit(1)
+        shutdown_event.set()
+    finally:
+        # Cleanup
+        logger.info("Cleaning up resources...")
+        server.cleanup()
+
+        # Signal HTTP proxy to shutdown
+        shutdown_event.set()
+
+        # Wait for proxy thread to finish
+        if proxy_thread.is_alive():
+            logger.info("Waiting for HTTP proxy to stop...")
+            proxy_thread.join(timeout=3)
+            if proxy_thread.is_alive():
+                logger.warning("HTTP proxy thread did not stop cleanly")
+
+        logger.info("Shutdown complete")
+
+        # Force exit to avoid stdin lock issues with daemon threads
+        import os
+        os._exit(0)
 
 
 if __name__ == "__main__":

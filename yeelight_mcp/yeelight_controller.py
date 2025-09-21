@@ -41,10 +41,14 @@ class YeelightController:
 
     def __init__(self):
         self.discovered_devices: Dict[str, YeelightDevice] = {}
-        self._discovery_lock = asyncio.Lock()
+        self._discovery_lock = None  # Will be created on first use
 
     async def discover_devices(self, timeout: int = 5) -> List[YeelightDevice]:
         """Discover Yeelight devices on the network."""
+        # Create lock on first use (when we have an event loop)
+        if self._discovery_lock is None:
+            self._discovery_lock = asyncio.Lock()
+
         async with self._discovery_lock:
             try:
                 # Run synchronous discovery in executor
