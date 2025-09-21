@@ -5,15 +5,16 @@ description = "MCP server for controlling Yeelight smart lamps"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "mcp>=1.2.0",
+    "fastmcp>=1.0.0",
     "yeelight>=0.7.0",
     "httpx>=0.27.0",
-    "flask>=3.0.0",
+    "fastapi>=0.100.0",
+    "uvicorn>=0.23.0",
 ]
 
 [project.scripts]
-yeelight-mcp = "yeelight_mcp.server:main"
-yeelight-mcp-proxied = "yeelight_mcp.server_proxied:main"
+yeelight-mcp = "yeelight_mcp.unified_server:main"
+yeelight-mcp-direct = "yeelight_mcp.server:main"
 
 [build-system]
 requires = ["hatchling"]

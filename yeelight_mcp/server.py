@@ -11,7 +11,7 @@ import asyncio
 from typing import Dict, List, Optional, Any
 from dataclasses import dataclass
 import yeelight
-from mcp.server.fastmcp import FastMCP
+from fastmcp import FastMCP
 
 @dataclass
 class DeviceInfo:
@@ -483,6 +483,11 @@ class YeelightMCPServer:
 
 def main():
     """Main entry point for the MCP server"""
+    from .splash_simple import show_splash
+
+    # Show the cool splash screen
+    show_splash()
+
     server = YeelightMCPServer()
     mcp_server = server.get_server()
     mcp_server.run()

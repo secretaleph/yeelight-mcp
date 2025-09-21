@@ -12,14 +12,10 @@ import logging
 app = Flask(__name__)
 logging.basicConfig(level=logging.DEBUG)
 
-# Cache bulb connections
-bulbs = {}
-
 def get_bulb(ip):
-    """Get or create bulb connection"""
-    if ip not in bulbs:
-        bulbs[ip] = yeelight.Bulb(ip)
-    return bulbs[ip]
+    """Create fresh bulb connection - W3 closes connections frequently"""
+    # Don't cache connections for W3, it's unreliable
+    return yeelight.Bulb(ip)
 
 @app.route('/health', methods=['GET'])
 def health():
