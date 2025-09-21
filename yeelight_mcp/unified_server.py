@@ -479,7 +479,8 @@ def main():
     show_splash()
 
     # Start HTTP proxy in background thread
-    proxy_thread = threading.Thread(target=run_http_proxy, daemon=True)
+    # Use daemon=False to keep it alive even if MCP exits
+    proxy_thread = threading.Thread(target=run_http_proxy, daemon=False)
     proxy_thread.start()
 
     # Wait for proxy to fully initialize
@@ -508,6 +509,11 @@ def main():
     try:
         logger.info("Starting MCP server...")
         mcp_server.run()
+
+        # If MCP server exits (e.g., no stdin in Claude Desktop),
+        # keep the process alive for the HTTP proxy
+        logger.info("MCP server completed, HTTP proxy continues running...")
+        proxy_thread.join()
     except KeyboardInterrupt:
         logger.info("Shutting down...")
     except Exception as e:

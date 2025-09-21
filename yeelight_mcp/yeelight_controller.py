@@ -48,7 +48,7 @@ class YeelightController:
         async with self._discovery_lock:
             try:
                 # Run synchronous discovery in executor
-                loop = asyncio.get_event_loop()
+                loop = asyncio.get_running_loop()
                 bulbs = await loop.run_in_executor(
                     None, yeelight.discover_bulbs, timeout
                 )
@@ -95,7 +95,7 @@ class YeelightController:
     async def turn_on(self, device_id: str, duration: int = 500, effect: str = "smooth") -> Dict[str, Any]:
         """Turn on a Yeelight device."""
         try:
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             bulb = await self.get_bulb_connection(device_id)
             # Run synchronous yeelight method in executor
             await loop.run_in_executor(
@@ -109,7 +109,7 @@ class YeelightController:
     async def turn_off(self, device_id: str, duration: int = 500, effect: str = "smooth") -> Dict[str, Any]:
         """Turn off a Yeelight device."""
         try:
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             bulb = await self.get_bulb_connection(device_id)
             # Run synchronous yeelight method in executor
             await loop.run_in_executor(
@@ -123,7 +123,7 @@ class YeelightController:
     async def toggle(self, device_id: str) -> Dict[str, Any]:
         """Toggle a Yeelight device on/off."""
         try:
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             bulb = await self.get_bulb_connection(device_id)
             # Run synchronous yeelight method in executor
             await loop.run_in_executor(None, bulb.toggle)
@@ -139,7 +139,7 @@ class YeelightController:
             return {"status": "error", "error": "Brightness must be between 1 and 100"}
 
         try:
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             bulb = await self.get_bulb_connection(device_id)
             # Run synchronous yeelight method in executor
             await loop.run_in_executor(
@@ -158,7 +158,7 @@ class YeelightController:
             return {"status": "error", "error": "RGB values must be between 0 and 255"}
 
         try:
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             bulb = await self.get_bulb_connection(device_id)
             await loop.run_in_executor(
                 None, lambda: bulb.set_rgb(red, green, blue, effect=effect, duration=duration)
@@ -176,7 +176,7 @@ class YeelightController:
             return {"status": "error", "error": "Temperature must be between 1700 and 6500 Kelvin"}
 
         try:
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             bulb = await self.get_bulb_connection(device_id)
             await loop.run_in_executor(
                 None, lambda: bulb.set_color_temp(temperature, effect=effect, duration=duration)
@@ -194,7 +194,7 @@ class YeelightController:
             return {"status": "error", "error": "Hue must be 0-360, saturation 0-100"}
 
         try:
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             bulb = await self.get_bulb_connection(device_id)
             await loop.run_in_executor(
                 None, lambda: bulb.set_hsv(hue, saturation, effect=effect, duration=duration)
@@ -208,7 +208,7 @@ class YeelightController:
     async def get_properties(self, device_id: str) -> Dict[str, Any]:
         """Get current properties of a Yeelight device."""
         try:
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             bulb = await self.get_bulb_connection(device_id)
 
             # Get all properties we care about
@@ -233,7 +233,7 @@ class YeelightController:
             count: Number of times to repeat (0 = infinite)
         """
         try:
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             bulb = await self.get_bulb_connection(device_id)
 
             # Convert flow expression to Yeelight format
@@ -266,7 +266,7 @@ class YeelightController:
     async def stop_color_flow(self, device_id: str) -> Dict[str, Any]:
         """Stop the current color flow on a Yeelight device."""
         try:
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             bulb = await self.get_bulb_connection(device_id)
             await loop.run_in_executor(None, bulb.stop_flow)
             return {"status": "success", "action": "stop_color_flow", "device": device_id}
@@ -277,7 +277,7 @@ class YeelightController:
     async def set_scene_color(self, device_id: str, red: int, green: int, blue: int, brightness: int) -> Dict[str, Any]:
         """Set a color scene on a Yeelight device."""
         try:
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             bulb = await self.get_bulb_connection(device_id)
             from yeelight import SceneClass
 
@@ -293,7 +293,7 @@ class YeelightController:
     async def set_scene_hsv(self, device_id: str, hue: int, saturation: int, brightness: int) -> Dict[str, Any]:
         """Set an HSV scene on a Yeelight device."""
         try:
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             bulb = await self.get_bulb_connection(device_id)
             from yeelight import SceneClass
 
@@ -309,7 +309,7 @@ class YeelightController:
     async def set_scene_ct(self, device_id: str, degrees: int, brightness: int) -> Dict[str, Any]:
         """Set a color temperature scene on a Yeelight device."""
         try:
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             bulb = await self.get_bulb_connection(device_id)
             from yeelight import SceneClass
 
@@ -325,7 +325,7 @@ class YeelightController:
     async def set_scene_auto_delay_off(self, device_id: str, brightness: int, minutes: int) -> Dict[str, Any]:
         """Set an auto-delay-off scene on a Yeelight device."""
         try:
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             bulb = await self.get_bulb_connection(device_id)
             from yeelight import SceneClass
 
