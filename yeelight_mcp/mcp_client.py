@@ -1,13 +1,15 @@
 #!/usr/bin/env python
 """
-MCP client for Claude Desktop that connects to standalone HTTP proxy.
+MCP server for Claude Desktop that connects to standalone HTTP proxy.
 This doesn't access the network directly - just talks to localhost:8766.
+Shows the beautiful FastMCP splash screen when run!
 """
 
 from fastmcp import FastMCP
 import httpx
 from typing import Dict, Any
 
+# Create FastMCP server with epic branding
 mcp = FastMCP("yeelight")
 
 # Connect to the HTTP proxy running independently
