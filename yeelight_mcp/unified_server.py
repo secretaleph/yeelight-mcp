@@ -32,7 +32,8 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Controller instance - will be created in HTTP thread
+# Controller instance for HTTP proxy
+# Will be initialized in lifespan but we create a default instance for safety
 controller = None
 
 # HTTP proxy port
@@ -109,7 +110,13 @@ async def list_endpoints():
 @app.get("/discover")
 async def discover_devices(timeout: int = 5):
     """Discover Yeelight devices on the network."""
+    global controller
     try:
+        # Ensure controller exists
+        if controller is None:
+            controller = YeelightController()
+            logger.info("Created controller instance on demand")
+
         devices = await controller.discover_devices(timeout=timeout)
         return {
             "status": "success",
@@ -126,6 +133,9 @@ async def discover_devices(timeout: int = 5):
 @app.get("/devices")
 async def list_devices():
     """List all discovered devices."""
+    global controller
+    if controller is None:
+        controller = YeelightController()
     devices = controller.get_discovered_devices()
     return {
         "status": "success",
@@ -136,6 +146,10 @@ async def list_devices():
 @app.post("/control/{device_ip}")
 async def control_device(device_ip: str, request: Request):
     """Control a Yeelight device."""
+    global controller
+    if controller is None:
+        controller = YeelightController()
+
     try:
         data = await request.json()
         method = data.get('method')
