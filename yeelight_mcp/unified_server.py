@@ -32,8 +32,8 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Shared controller instance used by both HTTP and MCP
-controller = YeelightController()
+# Controller instance - will be created in HTTP thread
+controller = None
 
 # HTTP proxy port
 PROXY_PORT = 8766
@@ -46,6 +46,9 @@ PROXY_PORT = 8766
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Handle startup and shutdown events for HTTP server."""
+    global controller
+    # Create controller in this thread's async context
+    controller = YeelightController()
     logger.info(f"HTTP proxy started on port {PROXY_PORT}")
 
     # Try initial discovery
