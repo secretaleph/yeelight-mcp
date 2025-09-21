@@ -15,6 +15,7 @@ dependencies = [
 [project.scripts]
 yeelight-mcp = "yeelight_mcp.unified_server:main"
 yeelight-mcp-direct = "yeelight_mcp.server:main"
+yeelight-mcp-proxy = "mcp_proxy_only:main"
 
 [build-system]
 requires = ["hatchling"]
