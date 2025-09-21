@@ -97,8 +97,9 @@ class YeelightController:
         try:
             loop = asyncio.get_event_loop()
             bulb = await self.get_bulb_connection(device_id)
+            # Run synchronous yeelight method in executor
             await loop.run_in_executor(
-                None, bulb.turn_on, effect, duration
+                None, lambda: bulb.turn_on(effect=effect, duration=duration)
             )
             return {"status": "success", "action": "turn_on", "device": device_id}
         except Exception as e:
@@ -110,8 +111,9 @@ class YeelightController:
         try:
             loop = asyncio.get_event_loop()
             bulb = await self.get_bulb_connection(device_id)
+            # Run synchronous yeelight method in executor
             await loop.run_in_executor(
-                None, bulb.turn_off, effect, duration
+                None, lambda: bulb.turn_off(effect=effect, duration=duration)
             )
             return {"status": "success", "action": "turn_off", "device": device_id}
         except Exception as e:
@@ -123,6 +125,7 @@ class YeelightController:
         try:
             loop = asyncio.get_event_loop()
             bulb = await self.get_bulb_connection(device_id)
+            # Run synchronous yeelight method in executor
             await loop.run_in_executor(None, bulb.toggle)
             return {"status": "success", "action": "toggle", "device": device_id}
         except Exception as e:
@@ -138,8 +141,9 @@ class YeelightController:
         try:
             loop = asyncio.get_event_loop()
             bulb = await self.get_bulb_connection(device_id)
+            # Run synchronous yeelight method in executor
             await loop.run_in_executor(
-                None, bulb.set_brightness, brightness, effect, duration
+                None, lambda: bulb.set_brightness(brightness, effect=effect, duration=duration)
             )
             return {"status": "success", "action": "set_brightness",
                    "brightness": brightness, "device": device_id}
@@ -157,7 +161,7 @@ class YeelightController:
             loop = asyncio.get_event_loop()
             bulb = await self.get_bulb_connection(device_id)
             await loop.run_in_executor(
-                None, bulb.set_rgb, red, green, blue, effect, duration
+                None, lambda: bulb.set_rgb(red, green, blue, effect=effect, duration=duration)
             )
             return {"status": "success", "action": "set_rgb",
                    "rgb": [red, green, blue], "device": device_id}
@@ -175,23 +179,12 @@ class YeelightController:
             loop = asyncio.get_event_loop()
             bulb = await self.get_bulb_connection(device_id)
             await loop.run_in_executor(
-                None, bulb.set_color_temp, temperature, effect, duration
+                None, lambda: bulb.set_color_temp(temperature, effect=effect, duration=duration)
             )
             return {"status": "success", "action": "set_color_temp",
                    "temperature": temperature, "device": device_id}
         except Exception as e:
             logger.error(f"Failed to set color temp for {device_id}: {e}")
-            return {"status": "error", "error": str(e), "device": device_id}
-
-    async def get_properties(self, device_id: str) -> Dict[str, Any]:
-        """Get current properties of a Yeelight device."""
-        try:
-            loop = asyncio.get_event_loop()
-            bulb = await self.get_bulb_connection(device_id)
-            props = await loop.run_in_executor(None, bulb.get_properties)
-            return {"status": "success", "properties": props, "device": device_id}
-        except Exception as e:
-            logger.error(f"Failed to get properties for {device_id}: {e}")
             return {"status": "error", "error": str(e), "device": device_id}
 
     async def set_hsv(self, device_id: str, hue: int, saturation: int,
@@ -204,12 +197,145 @@ class YeelightController:
             loop = asyncio.get_event_loop()
             bulb = await self.get_bulb_connection(device_id)
             await loop.run_in_executor(
-                None, bulb.set_hsv, hue, saturation, effect, duration
+                None, lambda: bulb.set_hsv(hue, saturation, effect=effect, duration=duration)
             )
             return {"status": "success", "action": "set_hsv",
                    "hsv": [hue, saturation], "device": device_id}
         except Exception as e:
             logger.error(f"Failed to set HSV for {device_id}: {e}")
+            return {"status": "error", "error": str(e), "device": device_id}
+
+    async def get_properties(self, device_id: str) -> Dict[str, Any]:
+        """Get current properties of a Yeelight device."""
+        try:
+            loop = asyncio.get_event_loop()
+            bulb = await self.get_bulb_connection(device_id)
+
+            # Get all properties we care about
+            prop_names = ['power', 'bright', 'ct', 'rgb', 'hue', 'sat', 'color_mode', 'name']
+            props_list = await loop.run_in_executor(None, bulb.get_properties, prop_names)
+
+            # Convert list to dict
+            props_dict = {name: props_list[i] for i, name in enumerate(prop_names) if i < len(props_list)}
+
+            return {"status": "success", "properties": props_dict, "device": device_id}
+        except Exception as e:
+            logger.error(f"Failed to get properties for {device_id}: {e}")
+            return {"status": "error", "error": str(e), "device": device_id}
+
+    async def start_color_flow(self, device_id: str, flow_expression: List[Dict], count: int = 0) -> Dict[str, Any]:
+        """
+        Start a color flow sequence on a Yeelight device.
+
+        Args:
+            device_id: Device IP address
+            flow_expression: List of flow transitions
+            count: Number of times to repeat (0 = infinite)
+        """
+        try:
+            loop = asyncio.get_event_loop()
+            bulb = await self.get_bulb_connection(device_id)
+
+            # Convert flow expression to Yeelight format
+            flow = yeelight.Flow(
+                count=count,
+                transitions=[
+                    yeelight.RGBTransition(
+                        red=item.get('red', 255),
+                        green=item.get('green', 255),
+                        blue=item.get('blue', 255),
+                        duration=item.get('duration', 1000),
+                        brightness=item.get('brightness', 100)
+                    ) if item.get('mode') == 'rgb' else
+                    yeelight.TemperatureTransition(
+                        degrees=item.get('temperature', 3500),
+                        duration=item.get('duration', 1000),
+                        brightness=item.get('brightness', 100)
+                    ) if item.get('mode') == 'temperature' else
+                    yeelight.SleepTransition(duration=item.get('duration', 1000))
+                    for item in flow_expression
+                ]
+            )
+
+            await loop.run_in_executor(None, bulb.start_flow, flow)
+            return {"status": "success", "action": "start_color_flow", "device": device_id}
+        except Exception as e:
+            logger.error(f"Failed to start color flow for {device_id}: {e}")
+            return {"status": "error", "error": str(e), "device": device_id}
+
+    async def stop_color_flow(self, device_id: str) -> Dict[str, Any]:
+        """Stop the current color flow on a Yeelight device."""
+        try:
+            loop = asyncio.get_event_loop()
+            bulb = await self.get_bulb_connection(device_id)
+            await loop.run_in_executor(None, bulb.stop_flow)
+            return {"status": "success", "action": "stop_color_flow", "device": device_id}
+        except Exception as e:
+            logger.error(f"Failed to stop color flow for {device_id}: {e}")
+            return {"status": "error", "error": str(e), "device": device_id}
+
+    async def set_scene_color(self, device_id: str, red: int, green: int, blue: int, brightness: int) -> Dict[str, Any]:
+        """Set a color scene on a Yeelight device."""
+        try:
+            loop = asyncio.get_event_loop()
+            bulb = await self.get_bulb_connection(device_id)
+            from yeelight import SceneClass
+
+            await loop.run_in_executor(
+                None,
+                lambda: bulb.set_scene(SceneClass.COLOR, red, green, blue, brightness)
+            )
+            return {"status": "success", "action": "set_scene_color", "device": device_id}
+        except Exception as e:
+            logger.error(f"Failed to set color scene for {device_id}: {e}")
+            return {"status": "error", "error": str(e), "device": device_id}
+
+    async def set_scene_hsv(self, device_id: str, hue: int, saturation: int, brightness: int) -> Dict[str, Any]:
+        """Set an HSV scene on a Yeelight device."""
+        try:
+            loop = asyncio.get_event_loop()
+            bulb = await self.get_bulb_connection(device_id)
+            from yeelight import SceneClass
+
+            await loop.run_in_executor(
+                None,
+                lambda: bulb.set_scene(SceneClass.HSV, hue, saturation, brightness)
+            )
+            return {"status": "success", "action": "set_scene_hsv", "device": device_id}
+        except Exception as e:
+            logger.error(f"Failed to set HSV scene for {device_id}: {e}")
+            return {"status": "error", "error": str(e), "device": device_id}
+
+    async def set_scene_ct(self, device_id: str, degrees: int, brightness: int) -> Dict[str, Any]:
+        """Set a color temperature scene on a Yeelight device."""
+        try:
+            loop = asyncio.get_event_loop()
+            bulb = await self.get_bulb_connection(device_id)
+            from yeelight import SceneClass
+
+            await loop.run_in_executor(
+                None,
+                lambda: bulb.set_scene(SceneClass.CT, degrees, brightness)
+            )
+            return {"status": "success", "action": "set_scene_ct", "device": device_id}
+        except Exception as e:
+            logger.error(f"Failed to set CT scene for {device_id}: {e}")
+            return {"status": "error", "error": str(e), "device": device_id}
+
+    async def set_scene_auto_delay_off(self, device_id: str, brightness: int, minutes: int) -> Dict[str, Any]:
+        """Set an auto-delay-off scene on a Yeelight device."""
+        try:
+            loop = asyncio.get_event_loop()
+            bulb = await self.get_bulb_connection(device_id)
+            from yeelight import SceneClass
+
+            await loop.run_in_executor(
+                None,
+                lambda: bulb.set_scene(SceneClass.AUTO_DELAY_OFF, brightness, minutes)
+            )
+            return {"status": "success", "action": "set_scene_auto_delay_off", "device": device_id}
+        except Exception as e:
+            logger.error(f"Failed to set auto delay off scene for {device_id}: {e}")
             return {"status": "error", "error": str(e), "device": device_id}
 
     def get_discovered_devices(self) -> List[YeelightDevice]:

@@ -1,16 +1,18 @@
 # Yeelight MCP Server
 
-An MCP (Model Context Protocol) server for controlling Yeelight smart lamps. This server allows AI assistants like Claude to discover and control Yeelight devices on your local network.
+An MCP (Model Context Protocol) server for controlling Yeelight smart lamps. This server allows AI assistants like Claude to discover and control Yeelight devices on your local network, with special optimizations for the problematic W3 (YLDP005) model.
 
 ## Features
 
-- Device discovery on local network
-- Power control (on/off/toggle)
-- Brightness adjustment
-- Color control (RGB, HSV, Color Temperature)
-- Color flow animations
-- Scene presets
-- Real-time device status
+- 🔍 **Device Discovery**: Automatically find Yeelight devices on your network
+- 💡 **Power Control**: Turn on/off, toggle devices
+- 🎨 **Color Control**: RGB, HSV, and color temperature adjustment
+- 🌈 **Color Flows**: Create smooth animated color sequences
+- 🎭 **Scene Presets**: Quick scene settings (color, HSV, temperature, auto-delay-off)
+- 📊 **Status Monitoring**: Real-time device properties
+- 🌐 **Unified Architecture**: Single-process design with embedded HTTP proxy
+- ⚡ **Async Operations**: Fully asynchronous for better performance
+- 🔧 **W3 Support**: Special handling for the problematic YLDP005 model
 
 ## Prerequisites
 
@@ -70,8 +72,12 @@ Add to your Claude Desktop configuration file:
   "mcpServers": {
     "yeelight": {
       "command": "uv",
-      "args": ["run", "yeelight-mcp"],
-      "env": {}
+      "args": [
+        "run",
+        "--directory",
+        "/path/to/yeelight-mcp",
+        "yeelight-mcp"
+      ]
     }
   }
 }
@@ -84,8 +90,7 @@ Or if using Python directly:
   "mcpServers": {
     "yeelight": {
       "command": "python",
-      "args": ["-m", "yeelight_mcp.server"],
-      "env": {}
+      "args": ["-m", "yeelight_mcp.unified_server"]
     }
   }
 }
@@ -112,9 +117,12 @@ Or if using Python directly:
 
 ### Advanced Features
 
-- `start_color_flow` - Start color animation sequence
+- `start_color_flow` - Start color animation sequence with custom transitions
 - `stop_color_flow` - Stop current animation
-- `set_scene` - Apply predefined scenes
+- `set_scene_color` - Set RGB color scene
+- `set_scene_hsv` - Set HSV color scene
+- `set_scene_ct` - Set color temperature scene
+- `set_scene_auto_delay_off` - Set auto-delay-off scene
 - `get_properties` - Get device status and properties
 
 ## Usage Examples
@@ -159,6 +167,14 @@ Yeelight devices have a rate limit of 60 commands per minute. If you encounter r
 - Use longer transition durations
 - Consider implementing command batching
 
+## Architecture Notes
+
+The server uses a unified architecture that runs both the MCP server and an HTTP proxy in a single process:
+
+1. **HTTP Proxy** (port 8766): Handles network operations and device communication
+2. **MCP Server**: Provides the Model Context Protocol interface
+3. **Async Controller**: All device operations use async/await for non-blocking I/O
+
 ## Development
 
 ### Running Tests
@@ -177,11 +193,15 @@ python -m pytest tests/ --cov=yeelight_mcp
 yeelight-mcp/
 ├── yeelight_mcp/
 │   ├── __init__.py
-│   └── server.py       # Main MCP server implementation
+│   ├── server.py               # Direct MCP server
+│   ├── unified_server.py       # Unified server with HTTP proxy
+│   ├── yeelight_controller.py  # Core device control logic
+│   └── splash_simple.py        # CLI splash screen
 ├── tests/
-│   └── test_server.py  # Server tests
-├── pyproject.toml      # Project configuration
-└── README.md           # This file
+│   └── test_server.py          # Server tests
+├── pyproject.toml              # Project configuration
+├── CLAUDE.md                   # Project context for Claude
+└── README.md                   # This file
 ```
 
 ## Security Notes

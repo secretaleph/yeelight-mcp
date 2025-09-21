@@ -309,7 +309,11 @@ class YeelightMCPServer:
             try:
                 bulb = self._get_or_create_bulb(device_id)
                 print(f"DEBUG: Attempting get_properties for {device_id}", file=sys.stderr)
-                props = bulb.get_properties()
+                # Get all common properties
+                prop_names = ['power', 'bright', 'ct', 'rgb', 'hue', 'sat', 'color_mode', 'name']
+                props_list = bulb.get_properties(prop_names)
+                # Convert list to dict
+                props = {name: props_list[i] for i, name in enumerate(prop_names) if i < len(props_list)}
                 print(f"DEBUG: Successfully got properties: {props}", file=sys.stderr)
                 return {
                     "status": "success",
@@ -384,22 +388,89 @@ class YeelightMCPServer:
                 return {"status": "error", "device_id": device_id, "error": str(e)}
 
         @self.mcp.tool()
-        async def set_scene(device_id: str, scene_class: str, *args) -> Dict[str, Any]:
+        async def set_scene_color(device_id: str, red: int, green: int, blue: int, brightness: int) -> Dict[str, Any]:
             """
-            Set a predefined scene on a Yeelight device
+            Set a color scene on a Yeelight device
 
             Args:
                 device_id: Device ID or IP address
-                scene_class: Scene class ('color', 'hsv', 'ct', 'cf', 'auto_delay_off')
-                args: Scene-specific arguments
+                red: Red value (0-255)
+                green: Green value (0-255)
+                blue: Blue value (0-255)
+                brightness: Brightness (1-100)
 
             Returns:
                 Operation status
             """
             try:
                 bulb = self._get_or_create_bulb(device_id)
-                bulb.set_scene(scene_class, *args)
-                return {"status": "success", "device_id": device_id, "scene": scene_class}
+                from yeelight import SceneClass
+                bulb.set_scene(SceneClass.COLOR, red, green, blue, brightness)
+                return {"status": "success", "device_id": device_id, "scene": "color"}
+            except Exception as e:
+                return {"status": "error", "device_id": device_id, "error": str(e)}
+
+        @self.mcp.tool()
+        async def set_scene_hsv(device_id: str, hue: int, saturation: int, brightness: int) -> Dict[str, Any]:
+            """
+            Set an HSV scene on a Yeelight device
+
+            Args:
+                device_id: Device ID or IP address
+                hue: Hue value (0-359)
+                saturation: Saturation (0-100)
+                brightness: Brightness (1-100)
+
+            Returns:
+                Operation status
+            """
+            try:
+                bulb = self._get_or_create_bulb(device_id)
+                from yeelight import SceneClass
+                bulb.set_scene(SceneClass.HSV, hue, saturation, brightness)
+                return {"status": "success", "device_id": device_id, "scene": "hsv"}
+            except Exception as e:
+                return {"status": "error", "device_id": device_id, "error": str(e)}
+
+        @self.mcp.tool()
+        async def set_scene_ct(device_id: str, degrees: int, brightness: int) -> Dict[str, Any]:
+            """
+            Set a color temperature scene on a Yeelight device
+
+            Args:
+                device_id: Device ID or IP address
+                degrees: Color temperature in Kelvin (1700-6500)
+                brightness: Brightness (1-100)
+
+            Returns:
+                Operation status
+            """
+            try:
+                bulb = self._get_or_create_bulb(device_id)
+                from yeelight import SceneClass
+                bulb.set_scene(SceneClass.CT, degrees, brightness)
+                return {"status": "success", "device_id": device_id, "scene": "ct"}
+            except Exception as e:
+                return {"status": "error", "device_id": device_id, "error": str(e)}
+
+        @self.mcp.tool()
+        async def set_scene_auto_delay_off(device_id: str, brightness: int, minutes: int) -> Dict[str, Any]:
+            """
+            Set an auto-delay-off scene on a Yeelight device
+
+            Args:
+                device_id: Device ID or IP address
+                brightness: Brightness (1-100)
+                minutes: Minutes to wait before turning off
+
+            Returns:
+                Operation status
+            """
+            try:
+                bulb = self._get_or_create_bulb(device_id)
+                from yeelight import SceneClass
+                bulb.set_scene(SceneClass.AUTO_DELAY_OFF, brightness, minutes)
+                return {"status": "success", "device_id": device_id, "scene": "auto_delay_off"}
             except Exception as e:
                 return {"status": "error", "device_id": device_id, "error": str(e)}
 

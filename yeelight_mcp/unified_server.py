@@ -13,7 +13,7 @@ import asyncio
 import logging
 import sys
 import threading
-from typing import Dict, Any
+from typing import Dict, Any, List
 from contextlib import asynccontextmanager
 
 import httpx
@@ -143,6 +143,38 @@ async def control_device(device_ip: str, request: Request):
             )
         elif method == 'get_properties':
             result = await controller.get_properties(device_ip)
+        elif method == 'start_color_flow':
+            result = await controller.start_color_flow(
+                device_ip,
+                params['flow_expression'],
+                params.get('count', 0)
+            )
+        elif method == 'stop_color_flow':
+            result = await controller.stop_color_flow(device_ip)
+        elif method == 'set_scene_color':
+            result = await controller.set_scene_color(
+                device_ip,
+                params['red'], params['green'], params['blue'],
+                params['brightness']
+            )
+        elif method == 'set_scene_hsv':
+            result = await controller.set_scene_hsv(
+                device_ip,
+                params['hue'], params['saturation'],
+                params['brightness']
+            )
+        elif method == 'set_scene_ct':
+            result = await controller.set_scene_ct(
+                device_ip,
+                params['degrees'],
+                params['brightness']
+            )
+        elif method == 'set_scene_auto_delay_off':
+            result = await controller.set_scene_auto_delay_off(
+                device_ip,
+                params['brightness'],
+                params['minutes']
+            )
         else:
             raise HTTPException(status_code=400, detail=f"Unknown method: {method}")
 
@@ -163,6 +195,10 @@ async def control_device(device_ip: str, request: Request):
 
 def run_http_proxy():
     """Run the HTTP proxy server in a thread."""
+    # Set up asyncio event loop for this thread
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+
     config = uvicorn.Config(
         app,
         host="127.0.0.1",
@@ -312,6 +348,63 @@ class YeelightMCPServer:
             return await self._control(device_id, "get_properties", {})
 
         @self.mcp.tool()
+        async def start_color_flow(device_id: str, flow_expression: List[Dict], count: int = 0) -> Dict[str, Any]:
+            """Start a color flow sequence on a Yeelight device.
+
+            Args:
+                device_id: Device ID or IP address
+                flow_expression: List of flow transitions, each with mode, duration, and color values
+                count: Number of times to repeat (0 = infinite)
+            """
+            return await self._control(device_id, "start_color_flow",
+                                      {"flow_expression": flow_expression, "count": count})
+
+        @self.mcp.tool()
+        async def stop_color_flow(device_id: str) -> Dict[str, Any]:
+            """Stop the current color flow on a Yeelight device."""
+            return await self._control(device_id, "stop_color_flow", {})
+
+        @self.mcp.tool()
+        async def set_scene_color(device_id: str, red: int, green: int, blue: int, brightness: int) -> Dict[str, Any]:
+            """Set a color scene on a Yeelight device."""
+            if not all(0 <= c <= 255 for c in [red, green, blue]):
+                return {"status": "error", "error": "RGB values must be between 0 and 255"}
+            if not 1 <= brightness <= 100:
+                return {"status": "error", "error": "Brightness must be between 1 and 100"}
+            return await self._control(device_id, "set_scene_color",
+                                      {"red": red, "green": green, "blue": blue, "brightness": brightness})
+
+        @self.mcp.tool()
+        async def set_scene_hsv(device_id: str, hue: int, saturation: int, brightness: int) -> Dict[str, Any]:
+            """Set an HSV scene on a Yeelight device (hue: 0-360, saturation: 0-100, brightness: 1-100)."""
+            if not (0 <= hue <= 360 and 0 <= saturation <= 100):
+                return {"status": "error", "error": "Hue must be 0-360, saturation must be 0-100"}
+            if not 1 <= brightness <= 100:
+                return {"status": "error", "error": "Brightness must be between 1 and 100"}
+            return await self._control(device_id, "set_scene_hsv",
+                                      {"hue": hue, "saturation": saturation, "brightness": brightness})
+
+        @self.mcp.tool()
+        async def set_scene_ct(device_id: str, degrees: int, brightness: int) -> Dict[str, Any]:
+            """Set a color temperature scene on a Yeelight device (1700-6500K, brightness: 1-100)."""
+            if not 1700 <= degrees <= 6500:
+                return {"status": "error", "error": "Temperature must be between 1700 and 6500 Kelvin"}
+            if not 1 <= brightness <= 100:
+                return {"status": "error", "error": "Brightness must be between 1 and 100"}
+            return await self._control(device_id, "set_scene_ct",
+                                      {"degrees": degrees, "brightness": brightness})
+
+        @self.mcp.tool()
+        async def set_scene_auto_delay_off(device_id: str, brightness: int, minutes: int) -> Dict[str, Any]:
+            """Set an auto-delay-off scene on a Yeelight device."""
+            if not 1 <= brightness <= 100:
+                return {"status": "error", "error": "Brightness must be between 1 and 100"}
+            if minutes < 1:
+                return {"status": "error", "error": "Minutes must be at least 1"}
+            return await self._control(device_id, "set_scene_auto_delay_off",
+                                      {"brightness": brightness, "minutes": minutes})
+
+        @self.mcp.tool()
         async def check_proxy() -> Dict[str, Any]:
             """Check if the HTTP proxy is running."""
             try:
@@ -360,9 +453,9 @@ def main():
     proxy_thread = threading.Thread(target=run_http_proxy, daemon=True)
     proxy_thread.start()
 
-    # Wait a moment for proxy to start
+    # Wait for proxy to fully initialize
     import time
-    time.sleep(2)
+    time.sleep(3)
 
     # Check if proxy is running with retries
     for attempt in range(3):
