@@ -74,6 +74,35 @@ async def health_check():
     return {"status": "ok"}
 
 
+@app.get("/")
+async def list_endpoints():
+    """List all available endpoints and their methods."""
+    return {
+        "endpoints": {
+            "GET /": "This endpoint list",
+            "GET /health": "Health check",
+            "GET /discover": "Discover Yeelight devices (params: timeout)",
+            "GET /devices": "List discovered devices",
+            "POST /control/{device_ip}": "Control a device (body: {method, params})"
+        },
+        "control_methods": [
+            "turn_on", "turn_off", "toggle",
+            "set_brightness", "set_rgb", "set_hsv",
+            "set_color_temp", "get_properties",
+            "start_color_flow", "stop_color_flow",
+            "set_scene_color", "set_scene_hsv",
+            "set_scene_ct", "set_scene_auto_delay_off"
+        ],
+        "example": {
+            "url": "POST /control/192.168.1.100",
+            "body": {
+                "method": "set_brightness",
+                "params": {"brightness": 50}
+            }
+        }
+    }
+
+
 @app.get("/discover")
 async def discover_devices(timeout: int = 5):
     """Discover Yeelight devices on the network."""
