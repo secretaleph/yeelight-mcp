@@ -45,7 +45,7 @@ class YeelightController:
 
     def get_devices(self) -> List[Dict[str, Any]]:
         """Get list of discovered devices."""
-        return [device.dict() for device in self.discovered_devices.values()]
+        return [asdict(device) for device in self.discovered_devices.values()]
 
     async def discover_devices(self, timeout: int = 5) -> List[YeelightDevice]:
         """Discover Yeelight devices on the network."""
