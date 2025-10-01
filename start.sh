@@ -3,6 +3,9 @@
 # Yeelight MCP Server launcher
 # Starts HTTP proxy in background, then runs MCP client for Claude Desktop
 
+# Use full path to uv since Claude Desktop has limited PATH
+UV="${HOME}/.cargo/bin/uv"
+
 # Function to cleanup on exit
 cleanup() {
     kill $PROXY_PID 2>/dev/null
@@ -21,11 +24,7 @@ fi
 
 # Start HTTP proxy in background (redirect output to log file to avoid JSON parse errors)
 cd "$(dirname "$0")"
-if command -v uv &> /dev/null; then
-    uv run python -m yeelight_mcp.http_proxy >> /tmp/yeelight-proxy.log 2>&1 &
-else
-    python -m yeelight_mcp.http_proxy >> /tmp/yeelight-proxy.log 2>&1 &
-fi
+"$UV" run python -m yeelight_mcp.http_proxy >> /tmp/yeelight-proxy.log 2>&1 &
 PROXY_PID=$!
 
 # Wait for proxy to start
@@ -37,8 +36,4 @@ if ! kill -0 $PROXY_PID 2>/dev/null; then
 fi
 
 # Start MCP client (this communicates with Claude Desktop via stdio)
-if command -v uv &> /dev/null; then
-    exec uv run python -m yeelight_mcp.mcp_client
-else
-    exec python -m yeelight_mcp.mcp_client
-fi
+exec "$UV" run python -m yeelight_mcp.mcp_client
