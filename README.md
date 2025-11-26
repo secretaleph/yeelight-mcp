@@ -36,7 +36,7 @@ Before using this server, you must enable LAN Control on your Yeelight devices:
 
 ```bash
 # Clone the repository
-git clone https://github.com/yourusername/yeelight-mcp.git
+git clone https://github.com/secretaleph/yeelight-mcp.git
 cd yeelight-mcp
 
 # Install with uv
@@ -47,7 +47,7 @@ uv pip install -e .
 
 ```bash
 # Clone the repository
-git clone https://github.com/yourusername/yeelight-mcp.git
+git clone https://github.com/secretaleph/yeelight-mcp.git
 cd yeelight-mcp
 
 # Create virtual environment
@@ -195,16 +195,6 @@ This design allows Claude to control Yeelight devices despite the sandbox blocki
 
 ## Development
 
-### Running Tests
-
-```bash
-# Run tests
-python -m pytest tests/
-
-# Run with coverage
-python -m pytest tests/ --cov=yeelight_mcp
-```
-
 ### Project Structure
 
 ```
@@ -214,10 +204,7 @@ yeelight-mcp/
 │   ├── http_proxy.py           # HTTP proxy server (network access)
 │   ├── mcp_client.py           # MCP server for Claude Desktop
 │   └── yeelight_controller.py  # Core device control logic
-├── tests/
-│   └── test_server.py          # Server tests
 ├── pyproject.toml              # Project configuration
-├── CLAUDE.md                   # Project context for Claude
 └── README.md                   # This file
 ```
 
