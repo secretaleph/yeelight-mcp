@@ -24,10 +24,16 @@ async def health():
     return {"status": "healthy"}
 
 @app.get("/discover")
-async def discover_devices(timeout: int = 5):
-    """Discover Yeelight devices on the network."""
+async def discover_devices(timeout: int = 5, interface: str = None):
+    """
+    Discover Yeelight devices on the network.
+
+    Args:
+        timeout: Discovery timeout in seconds (default: 5)
+        interface: Network interface name (e.g., 'wlan0'). If not specified, auto-detects hotspot interface.
+    """
     try:
-        devices = await controller.discover_devices(timeout=timeout)
+        devices = await controller.discover_devices(timeout=timeout, interface=interface)
         return {"status": "success", "devices": devices}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

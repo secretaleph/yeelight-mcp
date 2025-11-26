@@ -12,8 +12,28 @@ from typing import Dict, List, Optional, Any, Tuple
 import yeelight
 from dataclasses import dataclass, asdict
 import socket
+import netifaces
 
 logger = logging.getLogger(__name__)
+
+
+def detect_hotspot_interface() -> Optional[str]:
+    """
+    Auto-detect the hotspot interface by finding interfaces with IPs like 192.168.x.1.
+    These are typically hotspot/AP interfaces.
+    """
+    for iface in netifaces.interfaces():
+        addrs = netifaces.ifaddresses(iface)
+        if netifaces.AF_INET in addrs:
+            for addr_info in addrs[netifaces.AF_INET]:
+                ip = addr_info.get('addr', '')
+                # Look for typical hotspot IPs (192.168.x.1, 10.x.x.1, etc.)
+                if ip.endswith('.1') and (ip.startswith('192.168.') or ip.startswith('10.')):
+                    # Skip docker and bridge interfaces
+                    if not iface.startswith(('docker', 'br-', 'virbr', 'veth')):
+                        logger.info(f"Detected hotspot interface: {iface} ({ip})")
+                        return iface
+    return None
 
 
 @dataclass
@@ -47,18 +67,32 @@ class YeelightController:
         """Get list of discovered devices."""
         return [asdict(device) for device in self.discovered_devices.values()]
 
-    async def discover_devices(self, timeout: int = 5) -> List[YeelightDevice]:
-        """Discover Yeelight devices on the network."""
+    async def discover_devices(self, timeout: int = 5, interface: Optional[str] = None) -> List[YeelightDevice]:
+        """
+        Discover Yeelight devices on the network.
+
+        Args:
+            timeout: Discovery timeout in seconds
+            interface: Network interface to use (e.g., 'wlan0'). If None, auto-detects hotspot interface.
+        """
         # Create lock on first use (when we have an event loop)
         if self._discovery_lock is None:
             self._discovery_lock = asyncio.Lock()
 
         async with self._discovery_lock:
             try:
+                # Auto-detect interface if not specified
+                if interface is None:
+                    interface = detect_hotspot_interface()
+                    if interface:
+                        logger.info(f"Auto-detected interface: {interface}")
+                    else:
+                        logger.warning("Could not auto-detect hotspot interface, using default")
+
                 # Run synchronous discovery in executor
                 loop = asyncio.get_running_loop()
                 bulbs = await loop.run_in_executor(
-                    None, yeelight.discover_bulbs, timeout
+                    None, lambda: yeelight.discover_bulbs(timeout, interface=interface or False)
                 )
 
                 devices = []
